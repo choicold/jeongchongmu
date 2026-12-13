@@ -29,13 +29,13 @@ class GroupMemberRepositoryTest {
     @BeforeEach
     void setUp() {
         // 1. 유저 3명 생성
-        user1 = userRepository.save(User.builder().email("u1@test.com").password("pw").name("지성").build());
-        user2 = userRepository.save(User.builder().email("u2@test.com").password("pw").name("경환").build());
-        user3 = userRepository.save(User.builder().email("u3@test.com").password("pw").name("선용").build());
+        user1 = userRepository.save(User.builder().email("u1@test.com").password("pw").name("지성").bankName("지성은행").accountNumber("지성은행 계좌번호").build());
+        user2 = userRepository.save(User.builder().email("u2@test.com").password("pw").name("경환").bankName("경환은행").accountNumber("경환은행 계좌번호").build());
+        user3 = userRepository.save(User.builder().email("u3@test.com").password("pw").name("선용").bankName("선용은행").accountNumber("선용은행 계좌번호").build());
 
         // 2. 그룹 2개 생성
-        groupA = groupRepository.save(Group.builder().name("밥먹자모임").creator(user1).build());
-        groupB = groupRepository.save(Group.builder().name("캡스톤모임").creator(user2).build());
+        groupA = groupRepository.save(Group.builder().name("밥먹자모임").creator(user1).inviteCode("A 초대코드").build());
+        groupB = groupRepository.save(Group.builder().name("캡스톤모임").creator(user2).inviteCode("B 초대코드").build());
 
         // 3. 멤버십 세팅 (데이터 준비)
         // groupA (밥먹자모임): 지성(OWNER), 경환(MEMBER)
