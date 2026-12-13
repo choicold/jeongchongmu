@@ -58,25 +58,26 @@ public class ExpenseAiTools {
 
             long itemsSum = items.stream().mapToLong(item -> item.price() * item.quantity()).sum();
             long finalAmount = (itemsSum > 0) ? itemsSum : amount;
+            // 챗봇은 총무의 반복작업을 줄이기 위해서 넣은 기능임. 그래서 총무의 편의를 생각해서 사용자가 확인한 품목의 합계를 반영하기로함. 물론 OCR의 총액 정보를 대조하지 않는건 한계임
 
             ExpenseCreateDTO dto = new ExpenseCreateDTO(
                     title,
                     finalAmount,
                     LocalDateTime.now(),
                     groupId,
-                    Collections.emptyList(),
+                    Collections.emptyList(),//참여자는 기본 공백으로 넘어감. 지출참여자가 아니더라도 정산 대상자가 될 수 있었던 정책(노쇼, 회비) 때문에 지출참여자를 비워도 정산에는 문제가 없었고 이 점때문에 놓쳤다가 나중에 코드보면서 발견함.
                     items,
                     tagList,
                     receiptUrl
             );
 
-            expenseService.createExpense(dto, userId);
+            expenseService.createExpense(dto, userId);// 4가지 검증 통과는 아님. 참여자는 공백이고, 정합성은 위에서 강제로 맞춤
 
             return String.format("✅ 지출 기록 성공! (제목: %s, 금액: %d원)", title, finalAmount);
 
         } catch (Exception e) {
             log.error("Create Expense Error", e);
-            return "❌ 지출 기록 실패: " + e.getMessage();
+            return "❌ 지출 기록 실패: " + e.getMessage(); //실패결과를 예외로 끊지 않고 모델에게 돌려주어서, 다른 tool를 사용하거나 사용자에게 묻도록함.
         }
     }
 
@@ -129,11 +130,11 @@ public class ExpenseAiTools {
     ) {
         Long userId = getUserIdFromContext(context);
         try {
-            expenseService.deleteExpense(expenseId, userId);
+            expenseService.deleteExpense(expenseId, userId); // 사용자가 payer 혹은 admin인 경우에만 가능
             return "🗑️ 지출 내역(ID:" + expenseId + ")이 삭제되었습니다.";
         } catch (Exception e) {
             return "❌ 삭제 실패: " + e.getMessage();
-        }
+        }//코드로 강제한다면 여기는 삭제 요청 api가 되는거고, 앱에서 따로 버튼을 누르면 삭제 api가 작동함. 그리고 이 기록을 chatmemory에 넣으면 된다.
     }
 
     // =================================================================================

@@ -37,13 +37,13 @@ import java.util.stream.Collectors;
  * 7. [헬퍼함수-권한] checkUpdateAndDeletePermission()
  * 8. [헬퍼함수-권한] checkReadPermission()
  */
+//스프링 실행되면 컴포넌트스캔을 통해 @Component가 붙은 클래스를 빈으로 만듦. @Service나 @Controller @Repository같은 놈에 @Component가 있다. 빈을 만들 때 생성자의 인자를 보고, 필요한 다른 빈을 먼저 만들어 넣어 준다(생성자 주입, DI).
 
-
-@Service
-@RequiredArgsConstructor
+@Service //@Component랑 다를거 없음. @Repository, @Controller은 다른 역할을 더함.
+@RequiredArgsConstructor //lombok꺼, final 붙은 필드변수를 담는 생성자를 만듦 -> DI 함, Required이라 final 붙은것만 만들어줌.
 public class ExpenseService {
 
-    private final ExpenseRepository expenseRepository;
+    private final ExpenseRepository expenseRepository; // 필요한 저장소 7개를 di 받는다. 바뀌지 않게 private final로 처리하고 생성자는 lombok이 만듦
     private final UserRepository userRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final GroupRepository groupRepository;
@@ -51,28 +51,56 @@ public class ExpenseService {
     private final SettlementRepository settlementRepository;
     private final VoteRepository voteRepository;
 
+    /**
+     * entity 관련해서 (JPA)
+     *
+     * 1. 연관관계 (EAGER, LAZY)
+     * @ManyToOne, @OneToOne   → 기본 EAGER
+     * @OneToMany, @ManyToMany → 기본 LAZY
+     *
+     * @A TO B에서 A가 현재 테이블을 의미함.
+     * A가 one이면 unique
+     *    many면  중복허용
+     * B가 one이면 1개만 불러와도 되기에 EAGER이고
+     *      *    many면 n개를 불러와야하기에 LAZY이다.
+     *
+     * 엔티티 하나는 괜찮은데 목록으로 가져오면 연관된 걸 하나씩 따로 조회해서 쿼리가 목록 개수만큼 늘어납니다.
+     * 그래서 연관관계는 LAZY로 두고, 같이 필요한 조회만 fetch join으로 한 번에 가져왔습니다.
+     *
+     * 1. LAZY와 EAGER: 끝이 One이면 기본 EAGER, Many면 기본 LAZY. 정총무는 다 LAZY로 두었다.
+     * 2. N+1: 목록 1번 + 결과 N개마다 연관 조회 1번씩. EAGER로 바꿔도 안 없어진다.
+     * 3. 해결: 필요한 조회만 fetch join으로 한 번에 가져온다. JPA가 @JoinColumn을 보고 ON을 만든다. 중복 줄은 DISTINCT로 합친다.
+     */
+
     /** [저장]기능
      * 지출 + 지출item + 참여자를 모두 저장함
      */
-    @Transactional
-    public ExpenseDetailDTO createExpense(ExpenseCreateDTO dto, Long payerId){
+    @Transactional //메서드에 붙음. 외부에서 호출하는 경우에만 작동함. controller가 di 받는 service는 프록시 빈이다.(@Transactional이 1개 이상 있을 경우)
+                   // 프록시에서 트랜잭션을 걸기에 같은 객체 안에서 호출되는 트랙잭션 메서드는 의미 없다.(self-invocation)
+                   // 프록시는 상속으로 이뤄지기에 메서드가 private, final 메서드의 경우는 @Transactional이 먹히지 않는다.
+                   // UncheckedException(RuntimeException 등)과 CheckedException로 나뉨. 그중에 RuntimeException일 경우에만 트랜잭션 처리함. 예외는 당연히 try-catch로 잡으면 작동안함. 던져야함
+    public ExpenseDetailDTO createExpense(ExpenseCreateDTO dto, Long payerId){//DTO로 주고 받고, 본인의 지출만 등록가능
+        // dto는 api에서 주고 받을 값들을 정해두는 역할입니다. 이점으론 엔티티 수정에도 영향을 덜 받고, 민감한 정보를 숨기거나 수정을 막을 수 있습니다.
+        // record는 괄호안에 적은 변수에 대해 private final 필드 처리 + 생성자 + 꺼내는 메소스 + equals·hashCode·toString 생성. DTO는 값이 변할 이유가 없기에 자주씀.(java 16기능)
+        // record 구현부에는 헬퍼 함수들 적기도 함 (예: ExpenseDetailDTO.fromEntity() → 엔티티를 DTO로 변환)
 
         // 1. [검증] 그룹 존재 여부
         Group group = groupRepository.findById(dto.groupId())
                 .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 그룹입니다."));
+        //그룹 자체가 클라이언트로부터 받는 값이라 한번 검증 필요(최신값 아니던가, api에 값 조작 가능성)
 
         // 2. [검증] Payer가 그룹 멤버인지 확인
         User payer = userRepository.getReferenceById(payerId);
         if (!groupMemberRepository.existsByUserAndGroup(payer, group)) {
             throw new IllegalArgumentException("지출자가 해당 그룹의 멤버가 아닙니다.");
-        }
+        } // 유저의 그룹과 인풋그룹이 같은지 확인
 
         // 3. [검증] Participants가 그룹 멤버인지 확인
         for (Long participantId : dto.participantIds()) {
             if (!groupMemberRepository.existsByUserAndGroup(userRepository.getReferenceById(participantId), group)) {
                 throw new IllegalArgumentException("참여자가 그룹의 멤버가 아닙니다.");
             }
-        }
+        } // 동일한 유저그룹과 인풋 그룹이 같은지 확인
 
         // 4. [검증] 총액 일치 여부 (세부 항목이 있을 때만 검증)
         if (dto.items() != null && !dto.items().isEmpty()) {
@@ -80,7 +108,7 @@ public class ExpenseService {
             if (itemsSum != dto.amount()) {
                 throw new IllegalArgumentException(String.format("총액(%d)과 아이템 합계(%d)가 다릅니다.", dto.amount(), itemsSum));
             }
-        }
+        } // 품목이 있다면, 품목합계와 총액이 같은지 확인
 
         // 5. [태그 처리]
         Set<Tag> tags = processTags(group, dto.tagNames());
@@ -136,10 +164,10 @@ public class ExpenseService {
         voteRepository.findByExpense(expense).ifPresent(vote -> {
             // 투표를 삭제하면 -> Cascade 설정에 의해 VoteOption, UserVote 등도 같이 삭제되어야 함
             voteRepository.delete(vote);
-        });
+        }); // 투표는 expense entity에 없어서 직접 처리해줘야함. 이후에 붙은 기능이라서 이렇게 넣었나봄.
 
         // 3. [삭제하기]
-        expenseRepository.delete(expense);
+        expenseRepository.delete(expense); // 지출과 정산은 1:1 관계임. user 흐름상 manytoone이긴한데, 그러면 처리 귀찮아져서 그럼. 어쨌든 그래서 cascade 가능해짐.
     }
 
 
@@ -149,7 +177,7 @@ public class ExpenseService {
      *  admin, 지출자만 가능
      *  dirty checking 사용
      */
-    @Transactional
+    @Transactional // JPA의 dirty-check를 하기 위해선 기준점을 위해 필수적으로 걸어야한다.
     public boolean updateExpense(ExpenseUpdateDTO dto, Long expenseId, Long currentUserId) {
 
         // 1. 원본 조회

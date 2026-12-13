@@ -119,13 +119,13 @@ public class McpChatController {
         this.voteAiTools = voteAiTools;
         this.settlementAiTools = settlementAiTools;
 
-        this.chatClient = builder
-                .defaultOptions(OpenAiChatOptions.builder()
+        this.chatClient = builder // 필드의 ChatClient는 우리가 직접 만들어야하기에, @RequiredArgsConstructor를 안쓴다. chatClient는 @Bean인데, build.gradle에서 spring ai가 만들어준다.
+                .defaultOptions(OpenAiChatOptions.builder() // 설정 클래스에서 따로 bean으로 만들어두었다면 @RequiredArgsConstructor 사용가능했다..
                         .model("gpt-4o")
                         .temperature(0.5)
                         .build())
-                .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
-                .build();
+                .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build()) // chatMemory는 map 형식인데 내가 uesrid나 세션id 안넘겨서 현재 공유 중이다.. 개선사항임.
+                .build(); // 오래할거면 db에 저장해두고 쓰면 되는거였음;;
     }
 
     @PostMapping(value = "/chat", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -167,7 +167,7 @@ public class McpChatController {
         }
 
         // AI 호출
-        Map<String, Object> contextMap = Map.of("currentUserId", user.getId());
+        Map<String, Object> contextMap = Map.of("currentUserId", user.getId()); // 사용자 id 사용함!
 
         List<Message> messages = List.of(
                 new SystemMessage(SYSTEM_PROMPT),
